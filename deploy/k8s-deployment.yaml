@@ -1,0 +1,185 @@
+# Kubernetes enterprise deployment with HPA and strict NetworkPolicy isolation
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: verisight-kyc
+  namespace: bfsi-kyc
+spec:
+  replicas: 3
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app: verisight-kyc
+  template:
+    metadata:
+      labels:
+        app: verisight-kyc
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1001
+        fsGroup: 1001
+      containers:
+        - name: kyc-workbench
+          image: registry.internal.bank/kyc/verisight-kyc:1.0.0
+          ports:
+            - containerPort: 3000
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: false
+            capabilities:
+              drop: ["ALL"]
+          envFrom:
+            - configMapRef:
+                name: kyc-rules-config
+            - secretRef:
+                name: kyc-db-credentials
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              cpu: 1000m
+              memory: 1Gi
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: 3000
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: 3000
+            initialDelaySeconds: 15
+            periodSeconds: 20
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: verisight-kyc-svc
+  namespace: bfsi-kyc
+spec:
+  selector:
+    app: verisight-kyc
+  ports:
+    - protocol: TCP
+      port: 80
+      targetPort: 3000
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: verisight-kyc-hpa
+  namespace: bfsi-kyc
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: verisight-kyc
+  minReplicas: 3
+  maxReplicas: 15
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: kyc-zero-trust-egress
+  namespace: bfsi-kyc
+spec:
+  podSelector:
+    matchLabels:
+      app: verisight-kyc
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              name: ingress-gateway
+      ports:
+        - protocol: TCP
+          port: 3000
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app: kyc-postgres
+      ports:
+        - protocol: TCP
+          port: 5432
+    - to:
+        - podSelector:
+            matchLabels:
+              app: kyc-object-store
+      ports:
+        - protocol: TCP
+          port: 9000
+    - to:
+        - podSelector:
+            matchLabels:
+              app: verisight-video-kyc-cv
+      ports:
+        - protocol: TCP
+          port: 8000
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: verisight-video-kyc-cv
+  namespace: bfsi-kyc
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: verisight-video-kyc-cv
+  template:
+    metadata:
+      labels:
+        app: verisight-video-kyc-cv
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1001
+      containers:
+        - name: python-cnn-cv
+          image: registry.internal.bank/kyc/verisight-video-kyc-cv:1.0.0
+          ports:
+            - containerPort: 8000
+          resources:
+            requests:
+              cpu: 500m
+              memory: 1Gi
+            limits:
+              cpu: "2"
+              memory: 2Gi
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 10
+            periodSeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: verisight-video-kyc-cv-svc
+  namespace: bfsi-kyc
+spec:
+  selector:
+    app: verisight-video-kyc-cv
+  ports:
+    - protocol: TCP
+      port: 8000
+      targetPort: 8000

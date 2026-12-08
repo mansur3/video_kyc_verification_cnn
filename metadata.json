@@ -1,0 +1,6 @@
+{
+  "name": "VeriSight KYC",
+  "description": "End-to-end Intelligent KYC Document Processing workbench, deterministic rules engine, evaluation suite, and enterprise deployment blueprint built on synthetic BFSI onboarding data.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

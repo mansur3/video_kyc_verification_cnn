@@ -1,0 +1,53 @@
+# Google Cloud Run Knative Service specification for managed BFSI sandbox deployment
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: verisight-kyc-service
+  labels:
+    domain: bfsi-onboarding
+    environment: sandbox
+spec:
+  template:
+    metadata:
+      annotations:
+        autoscaling.knative.dev/minScale: "1"
+        autoscaling.knative.dev/maxScale: "20"
+        run.googleapis.com/vpc-access-connector: projects/PROJECT_ID/locations/asia-south1/connectors/kyc-private-vpc
+        run.googleapis.com/vpc-access-egress: private-ranges-only
+        run.googleapis.com/execution-environment: gen2
+    spec:
+      serviceAccountName: kyc-runtime-sa@PROJECT_ID.iam.gserviceaccount.com
+      containerConcurrency: 40
+      timeoutSeconds: 60
+      containers:
+        - image: asia-south1-docker.pkg.dev/PROJECT_ID/kyc-repo/verisight-kyc:IMAGE_TAG
+          ports:
+            - containerPort: 3000
+          env:
+            - name: NODE_ENV
+              value: production
+            - name: KYC_SYNTHETIC_ONLY
+              value: "true"
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  key: latest
+                  name: kyc-cloudsql-url
+            - name: OBJECT_STORAGE_BUCKET
+              value: gs://bank-kyc-documents-encrypted-mumbai
+          resources:
+            limits:
+              cpu: "2"
+              memory: 1Gi
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: 3000
+            initialDelaySeconds: 10
+            periodSeconds: 30
+          startupProbe:
+            httpGet:
+              path: /api/health
+              port: 3000
+            failureThreshold: 6
+            periodSeconds: 5

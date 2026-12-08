@@ -1,0 +1,70 @@
+name: KYC Pipeline CI/CD & Deterministic Rule Gate
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify-and-evaluate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: TypeScript typecheck
+        run: npm run lint
+
+      - name: Build frontend bundle
+        run: npm run build
+
+      - name: Deterministic Rule Evaluation Regression Gate (40 Synthetic Cases)
+        run: |
+          npx tsx -e "
+            import { kycStore } from './src/server/kycStore.ts';
+            const report = kycStore.getEvaluationReport('all');
+            console.log(JSON.stringify({
+              total: report.total_evaluated,
+              exact_rule_accuracy: report.exact_rule_accuracy,
+              exception_recall: report.overall_exception_recall,
+              low_confidence_safety: report.low_confidence_safety_rate
+            }, null, 2));
+            if (report.overall_exception_recall < 95 || report.low_confidence_safety_rate < 100) {
+              process.exit(1);
+            }
+          "
+
+  container-build-and-deploy:
+    needs: verify-and-evaluate
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build production container image
+        run: docker build -t verisight-kyc:${GITHUB_SHA::8} .
+
+      - name: Scan container image with Trivy
+        uses: aquasecurity/trivy-action@master
+        with:
+          image-ref: verisight-kyc:${GITHUB_SHA::8}
+          severity: CRITICAL,HIGH
+          exit-code: "1"
+
+      - name: Deploy to Cloud Run Sandbox (asia-south1 Mumbai)
+        run: |
+          echo "Push signed digest to Artifact Registry and run gcloud run services replace deploy/cloudrun.yaml"

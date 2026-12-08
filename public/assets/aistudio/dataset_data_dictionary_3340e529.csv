@@ -1,0 +1,13 @@
+field_or_prefix,description,data_type
+application_id,Unique synthetic application identifier,String
+application_date,Date application submitted,YYYY-MM-DD
+customer_name_submitted,Name entered by customer in application form,String
+date_of_birth_submitted,DOB entered by customer,YYYY-MM-DD
+mobile_last4,Last four digits only; synthetic,String
+aadhaar_*,Synthetic masked Aadhaar data and OCR extraction outputs,Mixed
+pan_*,Synthetic masked PAN data and OCR extraction outputs,Mixed
+address_*,Synthetic address proof OCR outputs,Mixed
+*_ocr_confidence,Illustrative OCR confidence from 0 to 1; not a calibrated probability,Float
+possible_duplicate_flag,Synthetic duplicate screening indicator,Category
+expected_review_outcome,Suggested expected workflow outcome for testing,Category
+synthetic_risk_label,Illustrative case label; not a real fraud determination,Low/Medium/High
